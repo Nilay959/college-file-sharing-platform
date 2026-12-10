@@ -305,6 +305,8 @@ export function AppContent() {
   const [isDeletingFile, setIsDeletingFile] = useState(false);
   const [isDeleteGroupModalOpen, setIsDeleteGroupModalOpen] = useState(false);
   const [isDeletingGroup, setIsDeletingGroup] = useState(false);
+  const [isLeaveGroupModalOpen, setIsLeaveGroupModalOpen] = useState(false);
+  const [isLeavingGroup, setIsLeavingGroup] = useState(false);
 
   // Synchronize URL with selected group when on /app
   const navigateToGroup = (groupId: string, memberId?: string) => {
@@ -671,6 +673,40 @@ export function AppContent() {
     }
   };
 
+  // Leave Group Action
+  const handleLeaveGroupConfirm = async () => {
+    if (!selectedGroupId || !userId) return;
+    setIsLeavingGroup(true);
+    try {
+      await api.removeGroupMember(selectedGroupId, userId);
+      invalidateGroupCaches(queryClient, userId);
+      invalidateGroupFilesCache(queryClient, userId, selectedGroupId);
+      queryClient.invalidateQueries({ queryKey: ["admin-groups"] });
+      setIsLeaveGroupModalOpen(false);
+      setIsGroupInfoOpen(false);
+      showToast({
+        type: "success",
+        title: "Left group",
+        message: `You have left "${currentGroup?.name || "the group"}".`,
+      });
+      const remaining = groups.filter((g) => (g.id || g._id) !== selectedGroupId);
+      if (remaining.length > 0) {
+        navigateToGroup(remaining[0].id || remaining[0]._id);
+      } else {
+        setSelectedGroupId(null);
+        navigate("/app");
+      }
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Could not leave group",
+        message: err.message || "Please try again.",
+      });
+    } finally {
+      setIsLeavingGroup(false);
+    }
+  };
+
   // ==============================================================
   // ROUTE RESOLVER & GUARDS
   // ==============================================================
@@ -760,6 +796,7 @@ export function AppContent() {
       previewFile ||
       fileToDelete ||
       isDeleteGroupModalOpen ||
+      isLeaveGroupModalOpen ||
       settingsOpen ||
       notificationsOpen
   );
@@ -1053,6 +1090,7 @@ export function AppContent() {
                   }
                 }}
                 onDeleteGroupClick={() => setIsDeleteGroupModalOpen(true)}
+                onLeaveGroupClick={() => setIsLeaveGroupModalOpen(true)}
                 onGroupUpdated={() => {
                   invalidateGroupCaches(queryClient, userId);
                   invalidateGroupFilesCache(queryClient, userId, selectedGroupId);
@@ -1119,6 +1157,16 @@ export function AppContent() {
           onConfirm={handleDeleteGroupConfirm}
           onClose={() => setIsDeleteGroupModalOpen(false)}
           loading={isDeletingGroup}
+        />
+
+        <DeleteModal
+          isOpen={isLeaveGroupModalOpen}
+          title="Leave Group"
+          message={`Are you sure you want to leave "${currentGroup?.name}"? You will need an invite code to rejoin this group later.`}
+          confirmLabel="Leave Group"
+          onConfirm={handleLeaveGroupConfirm}
+          onClose={() => setIsLeaveGroupModalOpen(false)}
+          loading={isLeavingGroup}
         />
 
         <SettingsModal

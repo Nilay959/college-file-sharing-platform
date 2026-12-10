@@ -13,6 +13,7 @@ import {
   Settings,
   ChevronRight,
   Trash2,
+  LogOut,
 } from "lucide-react";
 import { Avatar } from "./Icons";
 import { Group, FileItem, GroupMemberItem, ActivityItem, User, api } from "../services/api";
@@ -27,6 +28,7 @@ interface GroupInfoDrawerProps {
   currentUser: User | null;
   onSelectMemberFilter?: (member: { id: string; name: string; avatar?: string }) => void;
   onDeleteGroupClick: () => void;
+  onLeaveGroupClick?: () => void;
   onGroupUpdated: () => void;
   onPreviewFile: (file: FileItem) => void;
 }
@@ -39,6 +41,7 @@ export function GroupInfoDrawer({
   currentUser,
   onSelectMemberFilter,
   onDeleteGroupClick,
+  onLeaveGroupClick,
   onGroupUpdated,
   onPreviewFile,
 }: GroupInfoDrawerProps) {
@@ -482,6 +485,31 @@ export function GroupInfoDrawer({
                       <ChevronRight size={15} className="nav-row-chevron" aria-hidden="true" />
                     </div>
                   </button>
+
+                  {onLeaveGroupClick && (
+                    <button
+                      type="button"
+                      className="drawer-nav-row"
+                      onClick={onLeaveGroupClick}
+                    >
+                      <div className="nav-row-left">
+                        <span
+                          className="nav-row-icon-box"
+                          aria-hidden="true"
+                          style={{ color: "#EF4444" }}
+                        >
+                          <LogOut size={17} />
+                        </span>
+                        <div className="nav-row-copy">
+                          <strong>Leave Group</strong>
+                          <small>Exit this group workspace</small>
+                        </div>
+                      </div>
+                      <div className="nav-row-right">
+                        <ChevronRight size={15} className="nav-row-chevron" aria-hidden="true" />
+                      </div>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
