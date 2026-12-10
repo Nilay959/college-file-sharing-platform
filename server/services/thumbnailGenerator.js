@@ -88,7 +88,14 @@ async function generateImageThumbnail(buffer) {
 let cachedPdfjs = null;
 async function getPdfjs() {
   if (!cachedPdfjs) {
-    cachedPdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const [pdfjs, pdfWorker] = await Promise.all([
+      import('pdfjs-dist/legacy/build/pdf.mjs'),
+      import('pdfjs-dist/legacy/build/pdf.worker.mjs'),
+    ]);
+    if (!globalThis.pdfjsWorker && pdfWorker) {
+      globalThis.pdfjsWorker = pdfWorker;
+    }
+    cachedPdfjs = pdfjs;
   }
   return cachedPdfjs;
 }
@@ -129,7 +136,7 @@ async function generatePdfThumbnail(buffer) {
       .webp({ quality: WEBP_QUALITY })
       .toBuffer();
   } finally {
-    await pdf.destroy();
+    await loadingTask.destroy();
   }
 }
 
