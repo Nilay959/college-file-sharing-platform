@@ -49,13 +49,29 @@ app.use(sanitizeInput);
 // 5. Global API Rate Limiting (Requirement 8)
 app.use('/api', apiLimiter);
 
-// 6. Connect to MongoDB
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => console.log('MongoDB connected securely'))
+// 6. Connect to MongoDB (cached promise for serverless cold starts)
+const mongoReadyPromise = mongoose.connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log('MongoDB connected securely');
+  })
   .catch((err) => {
     console.error('MongoDB connection error:', err.message);
-    process.exit(1);
+    if (!process.env.VERCEL) {
+      process.exit(1);
+    }
+    throw err;
   });
+
+app.use('/api', async (_req, _res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      await mongoReadyPromise;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 // 7. API Routes
 app.use('/api/auth', authRoutes);
@@ -102,16 +118,20 @@ app.use((err, req, res, next) => {
   });
 });
 
-const server = app.listen(PORT, () => {
-  console.log(`Secure FileShare Server running on port ${PORT}`);
-  startAIWorker();
-});
+if (process.env.VERCEL) {
+  module.exports = app;
+} else {
+  const server = app.listen(PORT, () => {
+    console.log(`Secure FileShare Server running on port ${PORT}`);
+    startAIWorker();
+  });
 
-process.on('SIGTERM', () => {
-  stopAIWorker();
-});
-process.on('SIGINT', () => {
-  stopAIWorker();
-});
+  process.on('SIGTERM', () => {
+    stopAIWorker();
+  });
+  process.on('SIGINT', () => {
+    stopAIWorker();
+  });
 
-module.exports = { app, server };
+  module.exports = { app, server };
+}

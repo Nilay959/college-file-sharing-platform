@@ -141,7 +141,19 @@ const getAllowedOrigins = () => {
     'http://127.0.0.1:3000',
   ];
   if (process.env.CLIENT_URL) {
-    defaults.push(process.env.CLIENT_URL);
+    for (const origin of process.env.CLIENT_URL.split(',')) {
+      const trimmed = origin.trim().replace(/\/+$/, '');
+      if (trimmed) defaults.push(trimmed);
+    }
+  }
+  for (const host of [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]) {
+    if (host) {
+      defaults.push(`https://${host.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`);
+    }
   }
   return defaults;
 };
