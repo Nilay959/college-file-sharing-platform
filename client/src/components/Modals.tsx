@@ -301,7 +301,7 @@ export function UploadModal({
   groups: Group[];
   defaultGroupId?: string;
   targetGroup?: Group | null;
-  onSuccess: () => void;
+  onSuccess: (uploadedFile?: any, targetGroupId?: string) => void;
 }) {
   const initialGroupId = defaultGroupId || targetGroup?.id || (targetGroup as any)?._id || (groups[0]?.id || (groups[0] as any)?._id || "");
   const [groupId, setGroupId] = useState(initialGroupId);
@@ -387,7 +387,7 @@ export function UploadModal({
         message: `"${uploadingFile.name}" is now available in the group.`,
       });
       setFile(null);
-      onSuccess();
+      onSuccess(uploadRes?.file, targetId);
       onClose();
     } catch (err: any) {
       const msg = err.message || "Failed to upload file";

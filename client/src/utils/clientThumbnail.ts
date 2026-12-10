@@ -3,7 +3,7 @@
 const TARGET_W = 320;
 const TARGET_H = 220;
 const WEBP_QUALITY = 0.82;
-const GENERATION_TIMEOUT_MS = 3000;
+const GENERATION_TIMEOUT_MS = 7000;
 
 let imageWorker: Worker | null = null;
 

@@ -19,8 +19,47 @@ const {
   getObjectBufferFromR2,
   deleteFromR2,
 } = require('../services/storageService');
-const { classifyFileForThumbnail } = require('../services/thumbnailGenerator');
+const { classifyFileForThumbnail, generateThumbnailBuffer } = require('../services/thumbnailGenerator');
 const { enqueueThumbnailJob } = require('../services/thumbnailQueue');
+
+async function generateAndPersistThumbnail(fileDoc, sourceBuffer, timeoutMs = 8000) {
+  const version = fileDoc.thumbnailVersion || 1;
+  const task = generateThumbnailBuffer(sourceBuffer, fileDoc.originalName, fileDoc.mimeType);
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Thumbnail generation timed out')), timeoutMs)
+  );
+  const thumbBuffer = await Promise.race([task, timeout]);
+
+  if (!thumbBuffer) {
+    await File.updateOne(
+      { _id: fileDoc._id },
+      { $set: { thumbnailStatus: 'not_applicable', thumbnailError: '' } }
+    );
+    fileDoc.thumbnailStatus = 'not_applicable';
+    return { thumbnailUrl: null, thumbBuffer: null };
+  }
+
+  const thumbnailKey = `thumbnails/${fileDoc.groupId}/${fileDoc._id}-v${version}.webp`;
+  await uploadThumbnailToR2(thumbBuffer, thumbnailKey);
+
+  await File.updateOne(
+    { _id: fileDoc._id },
+    {
+      $set: {
+        thumbnailKey,
+        thumbnailStatus: 'completed',
+        thumbnailVersion: version,
+        thumbnailGeneratedAt: new Date(),
+        thumbnailError: '',
+      },
+    }
+  );
+  fileDoc.thumbnailKey = thumbnailKey;
+  fileDoc.thumbnailStatus = 'completed';
+
+  const thumbnailUrl = await getThumbnailPresignedUrl(thumbnailKey);
+  return { thumbnailUrl, thumbBuffer };
+}
 
 const groupSyncTimestamps = new Map();
 const GROUP_SYNC_TTL_MS = 60_000; // 60s throttle for background R2 orphan sync
@@ -213,8 +252,18 @@ router.post(
         await file.save();
         thumbnailUrl = await getThumbnailPresignedUrl(thumbnailKey);
       } else if (initialStatus === 'pending') {
-        // Dispatch asynchronously to isolated background worker (non-blocking)
-        enqueueThumbnailJob(file._id);
+        if (process.env.VERCEL) {
+          // On Vercel Serverless, child_process.fork() cannot outlive the request; generate inline from memory buffer
+          try {
+            const generated = await generateAndPersistThumbnail(file, mainFile.buffer);
+            thumbnailUrl = generated.thumbnailUrl;
+          } catch (thumbErr) {
+            console.warn('[Upload Thumbnail] Inline generation failed:', thumbErr.message);
+          }
+        } else {
+          // Dispatch asynchronously to isolated background worker (non-blocking)
+          enqueueThumbnailJob(file._id);
+        }
       }
 
       // Record Activity
@@ -667,11 +716,42 @@ router.get('/:id/thumbnail', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'You do not have permission to access this thumbnail' });
     }
 
-    if (file.thumbnailStatus !== 'completed' || !file.thumbnailKey) {
-      return res.status(202).json({
-        thumbnailStatus: file.thumbnailStatus || 'pending',
-        thumbnailUrl: null,
-      });
+    let resolvedThumbnailKey = file.thumbnailKey;
+    let resolvedThumbnailStatus = file.thumbnailStatus || 'pending';
+
+    if (resolvedThumbnailStatus !== 'completed' || !resolvedThumbnailKey) {
+      if (resolvedThumbnailStatus === 'not_applicable') {
+        return res.status(202).json({
+          thumbnailStatus: 'not_applicable',
+          thumbnailUrl: null,
+        });
+      }
+
+      if (process.env.VERCEL && file.storageKey) {
+        try {
+          const sourceBuffer = await getObjectBufferFromR2(file.storageKey, 25 * 1024 * 1024);
+          const generated = await generateAndPersistThumbnail(file, sourceBuffer);
+          resolvedThumbnailKey = file.thumbnailKey;
+          resolvedThumbnailStatus = file.thumbnailStatus;
+          if (resolvedThumbnailStatus !== 'completed' || !resolvedThumbnailKey) {
+            return res.status(202).json({
+              thumbnailStatus: resolvedThumbnailStatus,
+              thumbnailUrl: null,
+            });
+          }
+        } catch (onDemandErr) {
+          console.warn('[On-Demand Thumbnail] Failed:', onDemandErr.message);
+          return res.status(202).json({
+            thumbnailStatus: resolvedThumbnailStatus,
+            thumbnailUrl: null,
+          });
+        }
+      } else {
+        return res.status(202).json({
+          thumbnailStatus: resolvedThumbnailStatus,
+          thumbnailUrl: null,
+        });
+      }
     }
 
     const etag = `"thumb-${file._id}-v${file.thumbnailVersion || 1}"`;
@@ -679,14 +759,14 @@ router.get('/:id/thumbnail', requireAuth, async (req, res) => {
       return res.status(304).end();
     }
 
-    const thumbnailUrl = await getThumbnailPresignedUrl(file.thumbnailKey);
+    const thumbnailUrl = await getThumbnailPresignedUrl(resolvedThumbnailKey);
     res.set({
       'Cache-Control': 'private, max-age=86400',
       ETag: etag,
     });
 
     if (req.query.raw === 'true') {
-      const thumbBuffer = await getObjectBufferFromR2(file.thumbnailKey, 512 * 1024);
+      const thumbBuffer = await getObjectBufferFromR2(resolvedThumbnailKey, 512 * 1024);
       return res.type('image/webp').send(thumbBuffer);
     }
 
@@ -695,7 +775,7 @@ router.get('/:id/thumbnail', requireAuth, async (req, res) => {
     }
 
     res.json({
-      thumbnailStatus: file.thumbnailStatus,
+      thumbnailStatus: resolvedThumbnailStatus,
       thumbnailVersion: file.thumbnailVersion || 1,
       thumbnailUrl,
     });

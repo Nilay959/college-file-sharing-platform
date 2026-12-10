@@ -1125,10 +1125,44 @@ export function AppContent() {
           groups={groups}
           defaultGroupId={selectedGroupId || undefined}
           targetGroup={currentGroup}
-          onSuccess={() => {
-            invalidateGroupFilesCache(queryClient, userId, selectedGroupId);
+          onSuccess={(uploadedFile, uploadedGroupId) => {
+            const targetGroupId = uploadedGroupId || selectedGroupId;
+            if (uploadedFile && userId && targetGroupId) {
+              const uploadedId = uploadedFile.id || uploadedFile._id;
+              queryClient.setQueriesData<any>(
+                { queryKey: ["group-files", userId, targetGroupId] },
+                (oldData: any) => {
+                  if (!oldData) return oldData;
+                  const prepend = (list: FileItem[]) => {
+                    const filtered = list.filter((f) => (f.id || f._id) !== uploadedId);
+                    return [uploadedFile, ...filtered];
+                  };
+                  if (Array.isArray(oldData)) return prepend(oldData);
+                  if (Array.isArray(oldData.pages)) {
+                    return {
+                      ...oldData,
+                      pages: oldData.pages.map((page: any, idx: number) =>
+                        idx === 0
+                          ? {
+                              ...page,
+                              files: prepend(page.files || []),
+                              pagination: page.pagination
+                                ? { ...page.pagination, total: (page.pagination.total || 0) + 1 }
+                                : page.pagination,
+                            }
+                          : page
+                      ),
+                    };
+                  }
+                  return oldData;
+                }
+              );
+            }
+            invalidateGroupFilesCache(queryClient, userId, targetGroupId);
             invalidateGroupCaches(queryClient, userId);
-            refetchFiles();
+            queryClient.invalidateQueries({ queryKey: ["my-uploads"] });
+            queryClient.invalidateQueries({ queryKey: ["all-files"] });
+            void refetchFiles();
           }}
         />
 
