@@ -17,10 +17,25 @@ const requireAuth = async (req, res, next) => {
     }
 
     const JWT_SECRET = process.env.JWT_SECRET || 'dev_jwt_secret_must_change_in_production_32chars!';
-    const decoded = jwt.verify(token, JWT_SECRET);
+    let decoded;
+    try {
+      decoded = jwt.verify(token, JWT_SECRET);
+    } catch (jwtError) {
+      if (jwtError.name === 'TokenExpiredError') {
+        return res.status(401).json({ message: 'Session expired. Please sign in again.' });
+      }
+      return res.status(401).json({ message: 'Invalid authentication token.' });
+    }
 
-    // Verify user still exists in database and is active
-    const user = await User.findById(decoded.id).lean();
+    // Verify user still exists in database and is active.
+    // Transient DB/network errors must return 503 (never 401) so temporary outages don't log users out.
+    let user;
+    try {
+      user = await User.findById(decoded.id).lean();
+    } catch (dbError) {
+      console.warn('[requireAuth] Transient database error:', dbError.message);
+      return res.status(503).json({ message: 'Service temporarily unavailable. Please try again.' });
+    }
     if (!user) {
       return res.status(401).json({ message: 'User account no longer exists.' });
     }
@@ -46,10 +61,8 @@ const requireAuth = async (req, res, next) => {
 
     next();
   } catch (error) {
-    if (error.name === 'TokenExpiredError') {
-      return res.status(401).json({ message: 'Session expired. Please sign in again.' });
-    }
-    return res.status(401).json({ message: 'Invalid authentication token.' });
+    console.error('[requireAuth] Unexpected error:', error);
+    return res.status(500).json({ message: 'Authentication check failed due to a server error.' });
   }
 };
 

@@ -320,6 +320,23 @@ async function getError(res: Response): Promise<string> {
 
 const getHeaders = () => ({ ...authHeaders(), 'Content-Type': 'application/json' });
 
+async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit, timeoutMs = 15000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  if (init?.signal) {
+    if (init.signal.aborted) {
+      controller.abort();
+    } else {
+      init.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export const api = {
   // Authentication
   login: async (credentials: { email: string; password: string }): Promise<{ token: string; user: User; requiresVerification?: boolean; email?: string; devOtp?: string; message?: string }> => {
@@ -457,7 +474,7 @@ export const api = {
   },
 
   getMe: async (): Promise<User & { token?: string }> => {
-    const res = await fetch(`${API_URL}/auth/me`, { headers: getHeaders() });
+    const res = await fetchWithTimeout(`${API_URL}/auth/me`, { headers: getHeaders() });
     if (!res.ok) throw new Error(await getError(res));
     const data = await res.json();
     if (data?.token) setAuthToken(data.token);
@@ -578,7 +595,7 @@ export const api = {
     if (params?.page) query.append('page', String(params.page));
     if (params?.limit) query.append('limit', String(params.limit));
 
-    const res = await fetch(`${API_URL}/files/group/${groupId}?${query.toString()}`, {
+    const res = await fetchWithTimeout(`${API_URL}/files/group/${groupId}?${query.toString()}`, {
       headers: getHeaders(),
     });
     if (!res.ok) throw new Error(await getError(res));
@@ -597,7 +614,7 @@ export const api = {
     if (params?.page) query.append('page', String(params.page));
     if (params?.limit) query.append('limit', String(params.limit));
 
-    const res = await fetch(`${API_URL}/files/group/${groupId}?${query.toString()}`, {
+    const res = await fetchWithTimeout(`${API_URL}/files/group/${groupId}?${query.toString()}`, {
       headers: getHeaders(),
     });
     if (!res.ok) throw new Error(await getError(res));

@@ -491,6 +491,7 @@ export function AppContent() {
 
     const timer = window.setTimeout(() => {
       if (typeof document !== "undefined" && document.hidden) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (!isFetchingMoreFiles && hasMoreFiles) {
         void fetchMoreFiles();
       }
@@ -516,20 +517,33 @@ export function AppContent() {
   }, [isFilterExpanded, allLoadedFiles.length, displayedLimit, hasMoreFiles]);
 
   const isNextBatchLoading = Boolean(
-    !isFilterExpanded && allLoadedFiles.length <= displayedLimit && isFetchingMoreFiles
+    !isFilterExpanded && allLoadedFiles.length < displayedLimit && isFetchingMoreFiles
   );
 
   const handleViewMore = useCallback(() => {
+    const nextLimit = (displayedBatches + 1) * PAGE_SIZE;
+    if (
+      allLoadedFiles.length < nextLimit &&
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false
+    ) {
+      showToast({
+        type: "error",
+        title: "You appear to be offline",
+        message: "Reconnect to load more files.",
+      });
+      return;
+    }
     setDisplayedBatches((prev) => {
       const nextBatches = prev + 1;
-      const nextLimit = nextBatches * PAGE_SIZE;
+      const limitForNext = nextBatches * PAGE_SIZE;
       // Only fetch if not already prefetched in React Query
-      if (allLoadedFiles.length < nextLimit && hasMoreFiles && !isFetchingMoreFiles) {
+      if (allLoadedFiles.length < limitForNext && hasMoreFiles && !isFetchingMoreFiles) {
         void fetchMoreFiles();
       }
       return nextBatches;
     });
-  }, [allLoadedFiles.length, hasMoreFiles, isFetchingMoreFiles, fetchMoreFiles]);
+  }, [displayedBatches, allLoadedFiles.length, hasMoreFiles, isFetchingMoreFiles, fetchMoreFiles, showToast]);
 
   const handleViewLess = useCallback(() => {
     setDisplayedBatches(1);
