@@ -166,6 +166,15 @@ const getObjectBufferFromR2 = async (key, maxBytes = 50 * 1024 * 1024) => {
   return Buffer.concat(chunks);
 };
 
+// Open a readable R2 object stream (used for same-origin PDF preview streaming)
+const getObjectStreamFromR2 = async (key) => {
+  const command = new GetObjectCommand({
+    Bucket: getBucketName(),
+    Key: key,
+  });
+  return await s3Client.send(command);
+};
+
 // Helper function to delete from R2
 const deleteFromR2 = async (filename) => {
   if (!filename) return;
@@ -210,5 +219,6 @@ module.exports = {
   listR2KeysByPrefix,
   getThumbnailPresignedUrl,
   getObjectBufferFromR2,
+  getObjectStreamFromR2,
   deleteFromR2,
 };

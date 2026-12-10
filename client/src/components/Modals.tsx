@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload, Folder, CloudUpload, X, FileText, Loader2, Trash2, Bell, Users, RotateCcw, Plus, AlertCircle } from "lucide-react";
 import { Icon, Avatar } from "./Icons";
-import { Group, FileItem, User, ActivityItem, api, getUserInfo } from "../services/api";
+import { Group, FileItem, User, ActivityItem, api, getAuthToken, getUserInfo } from "../services/api";
 import { generateClientThumbnail } from "../utils/clientThumbnail";
 import { saveCachedThumbnailBlob } from "../utils/thumbnailCache";
 import { useToast } from "./Toast/ToastContext";
@@ -570,6 +570,169 @@ export function UploadModal({
 }
 
 // 4. File Preview Modal
+function MobilePdfViewer({ fileId, url, fileName }: { fileId: string; url: string; fileName: string }) {
+  const [pageImages, setPageImages] = useState<string[]>([]);
+  const [numPages, setNumPages] = useState(0);
+  const [renderedCount, setRenderedCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pdfDocRef = useRef<any>(null);
+  const BATCH_SIZE = 8;
+
+  const renderPages = useCallback(async (pdfDoc: any, startPage: number, endPage: number) => {
+    const rendered: string[] = [];
+    for (let pageNum = startPage; pageNum <= endPage; pageNum += 1) {
+      const page = await pdfDoc.getPage(pageNum);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const targetWidth = Math.min(Math.max(window.innerWidth - 24, 300), 820) * Math.min(window.devicePixelRatio || 1.5, 2);
+      const scale = Math.max(targetWidth / baseViewport.width, 1);
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      rendered.push(canvas.toDataURL("image/jpeg", 0.88));
+    }
+    return rendered;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let loadingTask: any = null;
+
+    setLoading(true);
+    setFailed(false);
+    setPageImages([]);
+    setNumPages(0);
+    setRenderedCount(0);
+
+    (async () => {
+      try {
+        const pdfjs = await import("pdfjs-dist");
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).toString();
+
+        const token = getAuthToken();
+        const streamUrl = api.getPreviewPdfStreamUrl(fileId);
+        loadingTask = pdfjs.getDocument({
+          url: streamUrl,
+          httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+          withCredentials: false,
+          disableRange: true,
+          disableStream: true,
+        });
+        const pdfDoc = await loadingTask.promise;
+        if (cancelled) {
+          await loadingTask.destroy().catch(() => {});
+          return;
+        }
+        pdfDocRef.current = pdfDoc;
+        setNumPages(pdfDoc.numPages);
+
+        const firstBatchEnd = Math.min(pdfDoc.numPages, BATCH_SIZE);
+        const firstImages = await renderPages(pdfDoc, 1, firstBatchEnd);
+        if (cancelled) return;
+        setPageImages(firstImages);
+        setRenderedCount(firstBatchEnd);
+      } catch (err) {
+        console.warn("Mobile PDF canvas viewer failed, using browser fallback:", err);
+        if (!cancelled) setFailed(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      pdfDocRef.current = null;
+      if (loadingTask) {
+        loadingTask.destroy().catch(() => {});
+      }
+    };
+  }, [fileId, renderPages]);
+
+  const handleLoadMore = async () => {
+    const doc = pdfDocRef.current;
+    if (!doc || loadingMore || renderedCount >= numPages) return;
+    setLoadingMore(true);
+    try {
+      const nextStart = renderedCount + 1;
+      const nextEnd = Math.min(numPages, renderedCount + BATCH_SIZE);
+      const nextImages = await renderPages(doc, nextStart, nextEnd);
+      setPageImages((prev) => [...prev, ...nextImages]);
+      setRenderedCount(nextEnd);
+    } catch {
+      // Ignore transient page render errors
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="preview-loading">
+        <div className="spinner" />
+        <span>Rendering PDF preview...</span>
+      </div>
+    );
+  }
+
+  if (failed || pageImages.length === 0) {
+    return (
+      <div className="preview-unavailable preview-mobile-pdf-fallback">
+        <div className="unavailable-icon">
+          <Icon name="fileText" size={30} />
+        </div>
+        <h3>{fileName}</h3>
+        <p>Mobile browsers open full PDFs in a dedicated viewer tab for zoom and scrolling.</p>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-primary preview-mobile-pdf-open-btn"
+        >
+          <Icon name="eye" size={16} />
+          <span>Open PDF in Browser</span>
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="preview-pdf-mobile-scroll">
+      {pageImages.map((src, index) => (
+        <div key={index} className="preview-pdf-mobile-page">
+          <img src={src} alt={`${fileName} - Page ${index + 1}`} loading={index === 0 ? "eager" : "lazy"} />
+          <span className="preview-pdf-page-badge">
+            Page {index + 1} of {numPages}
+          </span>
+        </div>
+      ))}
+      {renderedCount < numPages && (
+        <button
+          type="button"
+          className="btn-secondary preview-pdf-load-more-btn"
+          onClick={handleLoadMore}
+          disabled={loadingMore}
+        >
+          {loadingMore
+            ? "Loading more pages..."
+            : `Load more pages (${renderedCount}/${numPages} shown)`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function PreviewModal({
   file,
   onClose,
@@ -585,6 +748,21 @@ export function PreviewModal({
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [useMobilePdfRenderer, setUseMobilePdfRenderer] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.matchMedia("(max-width: 768px)").matches || window.matchMedia("(pointer: coarse)").matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncViewport = () => {
+      setUseMobilePdfRenderer(
+        window.matchMedia("(max-width: 768px)").matches || window.matchMedia("(pointer: coarse)").matches
+      );
+    };
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
 
   React.useEffect(() => {
     if (!file) {
@@ -641,14 +819,14 @@ export function PreviewModal({
       <div className="preview-container" onClick={(e) => e.stopPropagation()}>
         <div className="preview-header">
           <div className="preview-file-meta">
-            <button className="preview-back-btn" onClick={onClose} title="Close Preview">
+            <button className="preview-back-btn" onClick={onClose} title="Close Preview" aria-label="Back">
               <Icon name="arrowLeft" size={18} />
             </button>
-            <div>
+            <div className="preview-file-text">
               <strong
                 className="preview-filename"
                 draggable
-                title="Drag file name to a new tab or window to open"
+                title={file.originalName}
                 onDragStart={(e) => {
                   const fileId = file.id || file._id;
                   const url = `${window.location.origin}/app/preview/${fileId}`;
@@ -661,10 +839,13 @@ export function PreviewModal({
               </strong>
               <div className="preview-submeta">
                 <span className="badge-group">{file.groupId?.name || "Group"}</span>
-                <span>Uploaded by {file.uploadedBy?.name || "Member"}</span>
-                <span>{file.size}</span>
+                <span className="preview-submeta-uploader">Uploaded by {file.uploadedBy?.name || "Member"}</span>
+                <span className="preview-submeta-size">{file.size}</span>
               </div>
             </div>
+            <button className="modal-close-btn preview-mobile-close-btn" onClick={onClose} aria-label="Close preview">
+              <Icon name="x" size={18} />
+            </button>
           </div>
 
           <div className="preview-actions">
@@ -673,8 +854,7 @@ export function PreviewModal({
                 href={previewUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-secondary"
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none", padding: "7px 12px", borderRadius: 8 }}
+                className="btn-secondary preview-action-btn"
               >
                 <Icon name="eye" size={15} />
                 <span>Open in Tab</span>
@@ -682,14 +862,13 @@ export function PreviewModal({
             )}
             <a
               href={downloadUrl}
-              className="btn-primary"
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}
+              className="btn-primary preview-action-btn"
               download={file.originalName}
             >
               <Icon name="download" size={15} />
               <span>Download</span>
             </a>
-            <button className="modal-close-btn" onClick={onClose}>
+            <button className="modal-close-btn preview-desktop-close-btn" onClick={onClose} aria-label="Close preview">
               <Icon name="x" size={18} />
             </button>
           </div>
@@ -710,11 +889,15 @@ export function PreviewModal({
               <p>{previewError}</p>
             </div>
           ) : isPdf && previewUrl ? (
-            <iframe
-              src={previewUrl}
-              title={file.originalName}
-              className="preview-iframe"
-            />
+            useMobilePdfRenderer ? (
+              <MobilePdfViewer fileId={file.id || file._id} url={previewUrl} fileName={file.originalName} />
+            ) : (
+              <iframe
+                src={previewUrl}
+                title={file.originalName}
+                className="preview-iframe"
+              />
+            )
           ) : isImage && previewUrl ? (
             <div className="preview-image-wrap">
               <img src={previewUrl} alt={file.originalName} />

@@ -167,13 +167,128 @@ function getClient() {
   return new GoogleGenAI({ apiKey });
 }
 
+function sanitizeJsonControlAndEscapes(jsonStr) {
+  let out = '';
+  let inString = false;
+
+  for (let i = 0; i < jsonStr.length; i += 1) {
+    const ch = jsonStr[i];
+
+    if (!inString) {
+      out += ch;
+      if (ch === '"') {
+        inString = true;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      out += ch;
+      inString = false;
+      continue;
+    }
+
+    if (ch === '\\') {
+      const next = jsonStr[i + 1];
+      if (next === undefined) {
+        out += '\\\\';
+        break;
+      }
+
+      if (next === 'u') {
+        const hex = jsonStr.slice(i + 2, i + 6);
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+          out += '\\u' + hex;
+          i += 5;
+        } else {
+          // Invalid \u sequence (e.g., \unit, \user, LaTeX \u...) -> escape the backslash
+          out += '\\\\u';
+          i += 1;
+        }
+        continue;
+      }
+
+      if ('"\\/bfnrt'.includes(next)) {
+        out += '\\' + next;
+        i += 1;
+        continue;
+      }
+
+      // Invalid JSON escape (e.g. \alpha, \_, \%, \$, Windows paths C:\foo) -> escape the backslash
+      out += '\\\\' + next;
+      i += 1;
+      continue;
+    }
+
+    const code = ch.charCodeAt(0);
+    if (code < 0x20) {
+      if (ch === '\n') out += '\\n';
+      else if (ch === '\r') out += '\\r';
+      else if (ch === '\t') out += '\\t';
+      else out += `\\u${code.toString(16).padStart(4, '0')}`;
+      continue;
+    }
+
+    out += ch;
+  }
+
+  // Remove trailing commas outside string literals before } or ]
+  let finalOut = '';
+  inString = false;
+  for (let i = 0; i < out.length; i += 1) {
+    const ch = out[i];
+    if (ch === '"' && out[i - 1] !== '\\') {
+      // Count consecutive preceding backslashes to handle escaped backslash before quote
+      let bs = 0;
+      for (let j = i - 1; j >= 0 && out[j] === '\\'; j -= 1) bs += 1;
+      if (bs % 2 === 0) inString = !inString;
+    }
+
+    if (!inString && ch === ',') {
+      let k = i + 1;
+      while (k < out.length && /\s/.test(out[k])) k += 1;
+      if (out[k] === '}' || out[k] === ']') {
+        continue;
+      }
+    }
+    finalOut += ch;
+  }
+
+  return finalOut;
+}
+
+function extractBalancedJsonObject(text) {
+  const start = text.indexOf('{');
+  if (start === -1) return text;
+  const end = text.lastIndexOf('}');
+  if (end > start) {
+    return text.slice(start, end + 1);
+  }
+  return text.slice(start);
+}
+
 function safeParseJson(rawText) {
   const cleaned = String(rawText || '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
-  return JSON.parse(cleaned);
+
+  try {
+    return JSON.parse(cleaned);
+  } catch (firstErr) {
+    const extracted = extractBalancedJsonObject(cleaned);
+    try {
+      return JSON.parse(extracted);
+    } catch {
+      const repaired = sanitizeJsonControlAndEscapes(extracted);
+      try {
+        return JSON.parse(repaired);
+      } catch {
+        throw firstErr;
+      }
+    }
+  }
 }
 
 function normalizeAnalysisSchema(raw = {}) {
@@ -315,22 +430,36 @@ Strict rules:
 - Preserve page/slide references like [Page X] or [Slide X] wherever visible.
 - Make explanations clear and thorough so students can study without constantly reopening the document.
 - Generate at least 5 MCQs, 4 two-mark, 3 five-mark, and 2 eight/ten-mark grounded questions where the document has enough material.
+- Output strictly valid RFC 8259 JSON: escape every backslash inside string values as "\\\\" and double quotes as "\\"".
 
 DOCUMENT CONTENT:
 ${extractedText}`;
 
-  const { result: response, usedModel } = await withModelFallback(model, (candidateModel) =>
-    ai.models.generateContent({
-      model: candidateModel,
-      contents: prompt,
-      config: {
-        temperature: 0.25,
-        responseMimeType: 'application/json',
-      },
-    })
-  );
+  const requestAnalysis = async () => {
+    const { result: response, usedModel } = await withModelFallback(model, (candidateModel) =>
+      ai.models.generateContent({
+        model: candidateModel,
+        contents: prompt,
+        config: {
+          temperature: 0.25,
+          responseMimeType: 'application/json',
+        },
+      })
+    );
+    return { response, usedModel };
+  };
 
-  const parsed = normalizeAnalysisSchema(safeParseJson(response.text));
+  let { response, usedModel } = await requestAnalysis();
+  let rawJson;
+  try {
+    rawJson = safeParseJson(response.text);
+  } catch (parseErr) {
+    console.warn(`[Gemini] Malformed JSON on first analysis attempt (${parseErr.message}); retrying once...`);
+    ({ response, usedModel } = await requestAnalysis());
+    rawJson = safeParseJson(response.text);
+  }
+
+  const parsed = normalizeAnalysisSchema(rawJson);
   const usage = normalizeUsage(response.usageMetadata);
   return { analysis: parsed, usage, model: usedModel, provider: 'gemini' };
 }
@@ -442,4 +571,5 @@ module.exports = {
   extractTextWithOCR,
   streamChatResponse,
   summarizeConversation,
+  safeParseJson,
 };

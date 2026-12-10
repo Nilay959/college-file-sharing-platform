@@ -17,6 +17,7 @@ const {
   listR2KeysByPrefix,
   getThumbnailPresignedUrl,
   getObjectBufferFromR2,
+  getObjectStreamFromR2,
   deleteFromR2,
 } = require('../services/storageService');
 const { classifyFileForThumbnail, generateThumbnailBuffer } = require('../services/thumbnailGenerator');
@@ -698,6 +699,70 @@ router.get('/:id/preview', requireAuth, async (req, res) => {
   } catch (error) {
     console.error('Preview file error:', error);
     res.status(500).json({ message: error.message || 'Failed to preview file' });
+  }
+});
+
+// 7a-stream. Stream PDF bytes through backend so mobile PDF.js renders inline without R2 bucket CORS issues
+router.get('/:id/pdf-stream', requireAuth, async (req, res) => {
+  try {
+    const file = await File.findById(req.params.id).lean();
+    if (!file) return res.status(404).json({ message: 'File not found' });
+
+    const membership = await GroupMember.findOne({
+      userId: req.user.id,
+      groupId: file.groupId,
+    }).lean();
+
+    if (!membership && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'You do not have permission to preview this file' });
+    }
+
+    const ext = (file.originalName.split('.').pop() || '').toLowerCase();
+    const mime = (file.mimeType || '').toLowerCase();
+    if (!mime.includes('pdf') && ext !== 'pdf') {
+      return res.status(400).json({ message: 'PDF stream is only supported for PDF files' });
+    }
+
+    const exists = await checkObjectExistsInR2(file.storageKey);
+    if (!exists) {
+      return res.status(404).json({ message: 'This file was removed from cloud storage.' });
+    }
+
+    const r2Response = await getObjectStreamFromR2(file.storageKey);
+    const safeName = (file.originalName || 'document.pdf').replace(/["\r\n]/g, '_');
+
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${safeName}"`,
+      'Cache-Control': 'private, max-age=300',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      ...(r2Response.ContentLength ? { 'Content-Length': String(r2Response.ContentLength) } : {}),
+    });
+
+    if (r2Response.Body && typeof r2Response.Body.pipe === 'function') {
+      res.on('close', () => {
+        if (typeof r2Response.Body.destroy === 'function') {
+          r2Response.Body.destroy();
+        }
+      });
+      r2Response.Body.on('error', (streamErr) => {
+        console.error('PDF stream error:', streamErr);
+        if (!res.headersSent) {
+          res.status(500).json({ message: 'Failed to stream PDF preview' });
+        } else {
+          res.end();
+        }
+      });
+      r2Response.Body.pipe(res);
+    } else {
+      const buffer = await getObjectBufferFromR2(file.storageKey, 50 * 1024 * 1024);
+      res.send(buffer);
+    }
+  } catch (error) {
+    console.error('PDF stream route error:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ message: error.message || 'Failed to stream PDF preview' });
+    }
   }
 });
 

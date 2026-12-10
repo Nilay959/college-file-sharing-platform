@@ -686,6 +686,10 @@ export const api = {
     return `${API_URL}/files/${fileId}/download?token=${getAuthToken()}&redirect=true`;
   },
 
+  getPreviewPdfStreamUrl: (fileId: string): string => {
+    return `${API_URL}/files/${fileId}/pdf-stream`;
+  },
+
   getPreview: async (fileId: string): Promise<{
     previewUrl: string;
     previewType?: 'pdf' | 'image' | 'html' | 'slides' | 'text' | 'unsupported';
