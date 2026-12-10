@@ -4,7 +4,7 @@ let cachedClient = null;
 let cachedClientId = '';
 
 function getOAuthClient() {
-    const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    const clientId = (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
     if (!clientId) {
         const err = new Error('Google authentication is not configured on the server (missing GOOGLE_CLIENT_ID).');
         err.status = 503;

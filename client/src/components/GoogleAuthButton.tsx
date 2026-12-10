@@ -9,6 +9,7 @@ declare global {
             client_id: string;
             callback: (response: { credential?: string }) => void;
             ux_mode?: "popup" | "redirect";
+            itp_support?: boolean;
           }) => void;
           renderButton: (
             parent: HTMLElement,
@@ -75,6 +76,7 @@ export function GoogleAuthButton({
         gsi.initialize({
           client_id: clientId,
           ux_mode: "popup",
+          itp_support: true,
           callback: (response) => {
             if (response?.credential) {
               onCredentialRef.current(response.credential);
@@ -90,7 +92,7 @@ export function GoogleAuthButton({
           text: mode === "signup" ? "signup_with" : mode === "link" ? "continue_with" : "signin_with",
           shape: "rectangular",
           logo_alignment: "left",
-          width: Math.min(360, el.parentElement?.clientWidth || 340),
+          width: Math.max(220, Math.min(360, el.parentElement?.clientWidth || 320)),
         });
         setGsiReady(true);
         return true;
