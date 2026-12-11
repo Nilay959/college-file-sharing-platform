@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { Icon, Avatar } from "./Icons";
+import { BrandLogo } from "./BrandLogo";
 import { Group, User, FileItem, api } from "../services/api";
 import { useDebouncedValue, useThrottledCallback } from "../utils/timing";
 
@@ -132,9 +133,7 @@ export function LeftSidebar({
       {/* 1. Header (WhatsApp style) */}
       <div className="sidebar-header">
         <div className="sidebar-brand-box">
-          <div className="brand-logo-gradient">
-            <Icon name="folder" size={20} />
-          </div>
+          <BrandLogo size={34} />
           <span className="app-brand-title">FileShare</span>
         </div>
 

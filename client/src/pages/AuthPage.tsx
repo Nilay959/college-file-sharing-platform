@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { User as UserIcon, Lock, Eye, EyeOff, Check, X as XIcon, ArrowLeft, Mail } from "lucide-react";
 import { Icon } from "../components/Icons";
+import { BrandLogo } from "../components/BrandLogo";
 import { GoogleAuthButton } from "../components/GoogleAuthButton";
 import { useToast } from "../components/Toast/ToastContext";
 import { api, setAuthToken, setUserInfo, User } from "../services/api";
@@ -896,6 +897,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
           <div className="auth-left-card">
             {/* Top brand header */}
             <div className="auth-left-brand">
+              <BrandLogo size={28} />
               <span className="auth-brand-pill">COLLEGE FILES</span>
               <span className="auth-brand-line" />
             </div>
@@ -930,6 +932,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
           <div className={`auth-right-content ${view === "register" ? "auth-register-content" : ""}`}>
             {/* Mobile College Files Brand Header */}
             <div className="auth-mobile-brand">
+              <BrandLogo size={26} />
               <span className="auth-brand-pill">COLLEGE FILES</span>
               <span className="auth-brand-line" />
             </div>

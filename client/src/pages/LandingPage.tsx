@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import '../styles/landing.css';
+import { BrandLogo } from '../components/BrandLogo';
 
 interface LandingPageProps {
   onNavigate: (path: string) => void;
@@ -1025,7 +1026,10 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
     <div ref={rootRef} className="fs-landing-root">
       <header className="nav">
         <div className="c">
-          <b style={{ font: "600 19px 'Space Grotesk', sans-serif" }}>FileShare</b>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <BrandLogo size={28} />
+            <b style={{ font: "600 19px 'Space Grotesk', sans-serif" }}>FileShare</b>
+          </span>
           <nav className="pill" aria-label="Primary navigation">
             {pillNavItems.map((item) => {
               const isOn = activeNavSection === item.id;
@@ -2080,7 +2084,10 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
           }}
         >
           <div style={{ maxWidth: 320 }}>
-            <b style={{ font: "600 20px 'Space Grotesk', sans-serif" }}>FileShare</b>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              <BrandLogo size={28} />
+              <b style={{ font: "600 20px 'Space Grotesk', sans-serif" }}>FileShare</b>
+            </div>
             <p className="sub" style={{ fontSize: 14, lineHeight: 1.6, color: '#AAAAAA', marginTop: 12 }}>
               FileShare — a shared space for college resources, study groups and collaborative
               learning.

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { BrandLogo } from "../components/BrandLogo";
 import {
   ArrowLeft,
   Bell,
@@ -420,7 +421,7 @@ export function AccountPage({
               onBackToFiles();
             }}
           >
-            <Icon name="folder" size={20} className="account-brand-folder-svg" />
+            <BrandLogo size={26} />
             <span className="account-brand-name">FileShare</span>
           </a>
         </div>

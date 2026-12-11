@@ -8,6 +8,7 @@ import {
   Lightbulb,
 } from "lucide-react";
 import { User } from "../services/api";
+import { BrandLogo } from "../components/BrandLogo";
 import { Icon, Avatar } from "../components/Icons";
 import { NotificationsModal } from "../components/Modals";
 import WaveBackground from "../components/WaveBackground";
@@ -91,7 +92,7 @@ export function FeedbackPage({
               onNavigate(isAuthenticated ? "/app" : "/");
             }}
           >
-            <Icon name="folder" size={20} className="fs-fb-brand-folder" />
+            <BrandLogo size={26} />
             <span className="fs-fb-brand-name">FileShare</span>
           </a>
 

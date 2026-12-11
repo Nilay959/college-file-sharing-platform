@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../components/Toast/ToastContext";
+import { BrandLogo } from "../components/BrandLogo";
 import {
   Shield,
   Users,
@@ -278,9 +279,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
           </button>
 
           <div className="admin-brand-block">
-            <div className="admin-logo-badge">
-              <Folder size={18} />
-            </div>
+            <BrandLogo size={32} />
             <div className="admin-title-box">
               <div className="admin-title-row">
                 <h1>FileShare</h1>

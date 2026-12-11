@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { BrandLogo } from "../components/BrandLogo";
 import {
   Bug,
   Lightbulb,
@@ -80,7 +81,7 @@ function PublicHeader({
           className="fs-public-brand"
           onClick={() => onNavigate(isAuthenticated ? "/app" : "/")}
         >
-          <Icon name="folder" size={20} className="fs-public-brand-icon" />
+          <BrandLogo size={26} />
           <span className="fs-public-brand-name">FileShare</span>
         </button>
 

@@ -1,5 +1,6 @@
 import React from "react";
 import { Icon } from "./Icons";
+import { BrandLogo } from "./BrandLogo";
 
 interface SidebarProps {
   currentPath: string;
@@ -37,9 +38,7 @@ export function Sidebar({ currentPath, onNavigate, onLogout, isOpen = false, onC
       <aside className={`fileshare-sidebar ${isOpen ? "open" : ""}`}>
         {/* Brand Header */}
         <div className="sidebar-brand" onClick={() => handleNavClick("/dashboard")}>
-          <div className="brand-logo">
-            <Icon name="folder" size={20} />
-          </div>
+          <BrandLogo size={32} />
           <span className="brand-name">FileShare</span>
         </div>
 
